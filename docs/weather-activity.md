@@ -227,7 +227,7 @@ field 140.node_id = 研究节点 ID
 
 缓存放到 10 分钟后，卡片上的状态可能比现场旧。采集瓶不依赖缓存：`useWeatherCollectorBottle` 自己进农场、用 `Enter` 回包的实时天气做前置校验，过期时报 `WEATHER_FRIEND_NOT_THUNDERSTORM` 或 `WEATHER_ALREADY_COLLECTED`，同时刷新该好友缓存并通过返回体的 `friend` 字段纠正列表。
 
-好友任务优先于天气扫描。自动好友巡检（`core/src/services/friend/scheduler.ts` 的 `isCheckingFriends`，对外暴露为 `isFriendCheckRunning()`）同样要进出好友农场，所以扫描在进入好友之前先给它让路：最多等 `FRIEND_TASK_WAIT_MAX_MS = 10000` 毫秒（每 `FRIEND_TASK_POLL_MS = 250` 毫秒轮询一次），等不到空闲就把这位好友放进返回体的 `deferredGids`。此时回包里没有好友数据，面板保持原状态并提示“好友任务正在执行，请稍后再点这位好友”，由用户决定什么时候再点。门控是单向的：扫描让位好友任务，好友任务不会等扫描；采集/青蛙/乌云等写操作也不在门控范围内。
+好友农场巡查优先于天气扫描。自动好友巡检（`core/src/services/friend/scheduler.ts` 的 `isCheckingFriends`，对外暴露为 `isFriendCheckRunning()`）同样要进出好友农场，所以扫描在进入好友之前先给它让路：最多等 `FRIEND_TASK_WAIT_MAX_MS = 10000` 毫秒（每 `FRIEND_TASK_POLL_MS = 250` 毫秒轮询一次），等不到空闲就把这位好友放进返回体的 `deferredGids`。此时回包里没有好友数据，面板保持原状态并提示“好友农场巡查正在执行，请稍后再点这位好友”，由用户决定什么时候再点。门控是单向的：扫描让位好友农场巡查，好友农场巡查不会等扫描；采集/青蛙/乌云等写操作也不在门控范围内。
 
 好友看家宠物不再由天气面板返回。宠物信息改成按天缓存并在好友页面展示，细节见 [好友宠物缓存与每日同步](friend-pet-cache.md)。
 

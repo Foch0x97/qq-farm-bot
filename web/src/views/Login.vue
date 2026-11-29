@@ -124,7 +124,7 @@ onMounted(fetchGameVersion)
         <div>
           <span class="logo-kicker">QQ FARM</span>
           <h1 class="logo-title">
-            QQ农场智能助手
+            qq农场助手
           </h1>
           <p class="logo-subtitle">
             超级管理员登录

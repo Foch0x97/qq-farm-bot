@@ -39,19 +39,19 @@ const ranchMetrics = computed(() => [
   {
     label: '累计产物',
     value: harvest.value.toLocaleString('zh-CN'),
-    icon: 'i-carbon-wheat text-amber-500',
+    icon: 'i-fa-solid-egg text-amber-500',
     title: '牧场生涯累计收获产物',
   },
   {
     label: '累计成熟',
     value: mature.value.toLocaleString('zh-CN'),
-    icon: 'i-carbon-growth text-emerald-500',
+    icon: 'i-fa-solid-paw text-emerald-500',
     title: '牧场生涯累计成熟次数',
   },
   {
     label: '收取好友产物',
     value: steal.value.toLocaleString('zh-CN'),
-    icon: 'i-carbon-shopping-bag text-orange-500',
+    icon: 'i-fa-solid-shopping-basket text-orange-500',
     title: '牧场生涯收取好友产物',
   },
   {
@@ -61,16 +61,22 @@ const ranchMetrics = computed(() => [
     title: '收取好友产物 / 累计产物',
   },
 ])
+const farmMetrics = computed(() => [
+  { label: '生涯收获', value: harvestText.value, icon: 'i-carbon-wheat text-green-500', title: '农场生涯累计收获' },
+  { label: '生涯偷菜', value: stealText.value, icon: 'i-carbon-run text-orange-500', title: '农场生涯累计偷菜' },
+  { label: '收偷比', value: ratioText.value, icon: 'i-carbon-chart-relationship text-sky-500', title: '生涯偷菜 / 生涯收获' },
+])
+const isRanch = computed(() => props.career?.mature !== undefined)
 </script>
 
 <template>
   <dl
-    v-if="career?.mature !== undefined"
-    :class="variant === 'tiles' ? 'career-tiles' : 'career-inline'"
-    aria-label="牧场生涯"
+    v-if="career && (isRanch || variant === 'tiles')"
+    :class="variant === 'tiles' ? ['career-tiles', { 'career-tiles--farm': !isRanch }] : 'career-inline'"
+    :aria-label="isRanch ? '牧场生涯' : '农场生涯'"
   >
     <div
-      v-for="stat in ranchMetrics"
+      v-for="stat in isRanch ? ranchMetrics : farmMetrics"
       :key="stat.label"
       :class="variant === 'tiles' ? 'career-tile' : 'career-stat'"
       :title="stat.title"
@@ -163,6 +169,10 @@ const ranchMetrics = computed(() => [
 @media (min-width: 640px) {
   .career-tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .career-tiles--farm {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

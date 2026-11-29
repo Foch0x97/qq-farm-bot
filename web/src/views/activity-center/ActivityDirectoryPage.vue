@@ -43,22 +43,40 @@ const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
 })
 
 const accountDataLoaded = computed(() => !!currentAccountId.value && loadedAccountId.value === String(currentAccountId.value))
-const stellarDetailsAvailable = computed(() => !!(season.value || shop.value || constellation.value || solarTerms.value))
+const stellarDetailEntry = computed<ActivityDirectoryItemDto | null>(() => {
+  if (props.space !== 'farm' || !(season.value || shop.value || constellation.value || solarTerms.value))
+    return null
+  const detail = season.value?.pass ? season.value : constellation.value || shop.value || season.value
+  const id = season.value?.pass?.activityId || constellation.value?.activityId || shop.value?.activityId || season.value?.id || 'stellar'
+  return {
+    id,
+    activityIds: [id],
+    name: detail?.title || '千星游记',
+    startTime: detail?.startTime ?? null,
+    endTime: detail?.endTime ?? null,
+    gameplayKey: 'stellar',
+    gameplayTargets: ['travel', 'constellation', 'shop', 'solar'],
+    detailTarget: season.value?.pass ? 'travel' : constellation.value ? 'constellation' : shop.value ? 'shop' : 'solar',
+  }
+})
 const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
-  const entries: ActivityDirectoryItemDto[] = activities.value.length > 0
-    ? [...activities.value]
-    : props.space === 'farm' && stellarDetailsAvailable.value
-      ? [{
-        id: season.value?.pass?.activityId || season.value?.id || 'stellar',
-        activityIds: [season.value?.pass?.activityId || season.value?.id || 'stellar'],
-        name: season.value?.title || '千星游记',
-        startTime: season.value?.startTime || null,
-        endTime: season.value?.endTime || null,
-        gameplayKey: 'stellar',
-        gameplayTargets: ['travel', 'constellation', 'shop', 'solar'],
-        detailTarget: season.value?.pass ? 'travel' : constellation.value ? 'constellation' : shop.value ? 'shop' : 'solar',
-      } satisfies ActivityDirectoryItemDto]
-      : []
+  const entries = [...activities.value]
+  const stellar = stellarDetailEntry.value
+  if (stellar) {
+    const match = entries.findIndex(item => item.activityIds.includes(stellar.id))
+    if (match >= 0) {
+      const entry = entries[match]!
+      entries[match] = {
+        ...entry,
+        startTime: validActivityTime(entry.startTime) ?? stellar.startTime,
+        endTime: validActivityTime(entry.endTime) ?? stellar.endTime,
+      }
+    }
+    else if (!entries.some(item => item.gameplayKey === 'stellar' && activityStatus(item) === 'active'
+      && (validActivityTime(item.startTime) !== null || validActivityTime(item.endTime) !== null))) {
+      entries.push(stellar)
+    }
+  }
 
   const appendDetailEntry = (entry: ActivityDirectoryItemDto) => {
     if (props.space === 'farm' && !entries.some(item => item.activityIds.some(id => entry.activityIds.includes(id))))
@@ -114,14 +132,20 @@ const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
   }
 
   const statusRank: Record<ActivityStatus, number> = { active: 0, upcoming: 1, ended: 2 }
-  return entries.sort((left, right) => {
+  // 游戏时间目录可能保留已下线但没有时间的条目。
+  const scheduledEntries = entries.filter(activity => isNewbieActivity(activity) || isUndatedStellar(activity)
+    || validActivityTime(activity.startTime) !== null
+    || validActivityTime(activity.endTime) !== null)
+  return scheduledEntries.sort((left, right) => {
     const leftStatus = activityStatus(left)
     const rightStatus = activityStatus(right)
     if (leftStatus !== rightStatus)
       return statusRank[leftStatus] - statusRank[rightStatus]
     if (leftStatus === 'ended')
-      return (right.endTime || 0) - (left.endTime || 0)
-    return (left.startTime || 0) - (right.startTime || 0)
+      return (right.endTime ?? 0) - (left.endTime ?? 0)
+    const leftStart = validActivityTime(left.startTime) ?? 0
+    const rightStart = validActivityTime(right.startTime) ?? 0
+    return leftStatus === 'active' ? rightStart - leftStart : leftStart - rightStart
   })
 })
 const hasActivities = computed(() => displayActivities.value.length > 0)
@@ -170,9 +194,8 @@ watch(currentAccountId, () => {
     void load(true)
 }, { immediate: true })
 onUnmounted(() => directorySequence++)
-function validActivityTime(value: unknown): number | null {
-  const timestamp = Number(value)
-  return Number.isFinite(timestamp) && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null
+function validActivityTime(value: number | null): number | null {
+  return value !== null && value > 0 && Number.isFinite(new Date(value).getTime()) ? value : null
 }
 function activityStatus(activity: ActivityDirectoryItemDto): ActivityStatus {
   const startTime = validActivityTime(activity.startTime)
@@ -189,6 +212,11 @@ function activityStatusLabel(activity: ActivityDirectoryItemDto) {
 function isNewbieActivity(activity: ActivityDirectoryItemDto) {
   return activity.activityIds.some(id => id === '2026092200' || id === '2026092201')
 }
+function isUndatedStellar(activity: ActivityDirectoryItemDto) {
+  const stellar = stellarDetailEntry.value
+  return !!stellar && activity.gameplayKey === 'stellar' && activity.activityIds.includes(stellar.id)
+    && validActivityTime(activity.startTime) === null && validActivityTime(activity.endTime) === null
+}
 const LONG_TERM_MS = 365 * 24 * 60 * 60 * 1000
 /**
  * 常驻条目：新手福利，或开放期超过一年且工具没有对应玩法的条目。
@@ -197,7 +225,7 @@ const LONG_TERM_MS = 365 * 24 * 60 * 60 * 1000
 function isStandingActivity(activity: ActivityDirectoryItemDto) {
   if (activityStatus(activity) === 'ended')
     return false
-  if (isNewbieActivity(activity))
+  if (isNewbieActivity(activity) || isUndatedStellar(activity))
     return true
   const startTime = validActivityTime(activity.startTime)
   const endTime = validActivityTime(activity.endTime)
@@ -257,9 +285,16 @@ const pastOpen = ref(false)
 const pickerSummary = computed(() => {
   if (!hasActivities.value)
     return '按当前账号读取活动'
-  const parts = [`${currentActivities.value.length} 个进行中`]
-  if (standingActivities.value.length)
-    parts.push(`${standingActivities.value.length} 项常驻`)
+  const activeCount = currentActivities.value.filter(activity => activityStatus(activity) === 'active').length
+  const upcomingCount = currentActivities.value.length - activeCount
+  const undatedCount = standingActivities.value.filter(isUndatedStellar).length
+  const parts = [`${activeCount} 个进行中`]
+  if (upcomingCount)
+    parts.push(`${upcomingCount} 个未开始`)
+  if (standingActivities.value.length > undatedCount)
+    parts.push(`${standingActivities.value.length - undatedCount} 项常驻`)
+  if (undatedCount)
+    parts.push(`${undatedCount} 项开放时间待定`)
   if (pastActivities.value.length)
     parts.push(`${pastActivities.value.length} 个往期`)
   return parts.join(' · ')
@@ -291,9 +326,13 @@ function formatShortPeriod(activity: ActivityDirectoryItemDto) {
   return `${start} – ${end}`
 }
 function standingDescription(activity: ActivityDirectoryItemDto) {
+  if (isUndatedStellar(activity))
+    return '查看已读取的千星游记内容'
   return isNewbieActivity(activity) ? '新手开园福利：签到、开园特权与引导奖励' : '长期开放的常驻内容'
 }
 function standingPeriod(activity: ActivityDirectoryItemDto) {
+  if (isUndatedStellar(activity))
+    return '开放时间未公布'
   const endTime = validActivityTime(activity.endTime)
   if (activityStatus(activity) === 'active' && (endTime === null || endTime - serverNow.value > LONG_TERM_MS))
     return '长期开放'
@@ -391,7 +430,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         </p>
 
         <!-- 常驻条目不是限时活动：用一条窄提示带挂在进行中下方，按内容宽度排列。 -->
-        <div v-if="standingActivities.length" class="standing-strip" aria-label="常驻与福利">
+        <div v-if="standingActivities.length" class="standing-strip" aria-label="常驻、福利及开放时间待定">
           <span class="standing-strip__label">常驻</span>
           <component
             :is="activityCanOpen(activity) ? 'button' : 'span'"

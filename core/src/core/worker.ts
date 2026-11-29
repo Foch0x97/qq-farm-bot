@@ -33,7 +33,7 @@ const {
     openCharitySettlementGiftPacksSilently,
 } = require('../services/warehouse');
 const { checkAndClaimDogSkillGifts } = require('../services/dog-skill-gifts');
-const { isGatewayHealthyForBusiness, isGatewayIdleForLowPriority, nextBusinessBackoffMs } = require('../utils/low-priority-gate');
+const { isGatewayHealthyForBusiness, isGatewayIdleForLowPriority, isGatewayYieldError, nextBusinessBackoffMs } = require('../utils/low-priority-gate');
 const { connect, cleanup, configureHostedSession, activateHostedSession, detachHostedSession, getWs, getUserState, networkEvents, getGatewayLoad } = require('../utils/network');
 const { loadProto } = require('../utils/proto');
 const { runWithRequestClass } = require('../utils/request-context');
@@ -223,6 +223,10 @@ function queueMapleDailyShare() {
         const done = await require('../services/activity-center').runMapleMarketAutoShare(canRun);
         if (done && generation === runtimeGeneration) lastMapleShareDate = day;
     }).catch((error: Error) => {
+        if (generation === runtimeGeneration && (isGatewayYieldError(error) || /会话宿主连接已关闭/.test(error.message))) {
+            // 下一轮仍先查询服务端的当日分享状态。回执丢失时也不会直接重发操作。
+            nextMapleShareCheckAt = Date.now() + 30_000;
+        }
         logWarn('任务', `以薯换福自动分享未完成：${error.message}`, { module: 'task', event: '以薯换福自动分享' });
     });
 }
@@ -784,7 +788,8 @@ async function startBot(config: any): Promise<void> {
         }
         if (!canContinueLogin()) return;
 
-        // 登录后只拉一次背包，同时初始化点券（1002）和金豆豆（1005）
+        // 登录后用同一次背包读取初始化货币与牧场经验基线。
+        let ranchExp: number | undefined;
         try {
             const bagReply = await runExclusiveAutomationTask('login_bag_init', getBag);
             const items = getBagItems(bagReply);
@@ -796,6 +801,8 @@ async function startBot(config: any): Promise<void> {
                     coupon = toNum(it.count);
                 } else if (id === 1005) {
                     goldBean = toNum(it.count);
+                } else if (id === 1102) {
+                    ranchExp = toNum(it.count);
                 }
             }
             const state = getUserState();
@@ -809,6 +816,7 @@ async function startBot(config: any): Promise<void> {
         const accountId = process.env.FARM_ACCOUNT_ID || '';
         initStatsWithPersistence(accountId, Number(latest.gold || 0), Number(latest.exp || 0), Number(latest.coupon || 0));
         if (!canContinueLogin()) return;
+        require('../services/ranch/experience').beginRanchExperience(ranchExp);
         if (config.sessionId) {
             startBusinessLoops();
             syncStatus();
@@ -1444,6 +1452,7 @@ function syncStatus(force: boolean = false): void {
         stealQuiet: friendQuiet,
     };
 
+    fullStats.ranchNextChecks = connected ? ranchAutomation.getPatrolStatus(ranchDeferredUntil) : null;
     fullStats.automation = getAutomation();
     fullStats.preferredSeed = getPreferredSeed();
     fullStats.levelProgress = expProgress;

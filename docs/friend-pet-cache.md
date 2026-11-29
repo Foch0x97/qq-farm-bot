@@ -81,7 +81,7 @@ AntiData 上报失败: 请求超时: AntiData (stage=pending, pending=3, queued=
 
 ## 让路门控
 
-好友任务的优先级高于宠物同步，门控是单向的：同步让位好友巡检，好友巡检不会等同步。
+好友农场巡查的优先级高于宠物同步，门控是单向的：同步让位好友巡检，好友巡检不会等同步。
 
 进入每一位好友之前，`waitForFriendTaskIdle()` 会轮询 `scheduler.isFriendCheckRunning()`（对应 `isCheckingFriends`），最多等 `FRIEND_TASK_WAIT_MAX_MS = 10000` 毫秒、每 `FRIEND_TASK_POLL_MS = 250` 毫秒一次。等不到空闲就立刻中断本轮，把剩下的好友计入 `deferred` 留给下一次定时检查，不会逐批硬碰。同一处还会重新核对开关，运行中被关掉也会当场停下。
 

@@ -35,7 +35,7 @@ function toggleNavigation() {
     <div class="page-heading min-w-0">
       <span v-if="currentPage" class="page-heading__icon" :class="currentPage.icon" />
       <h1 class="page-heading__title" tabindex="-1">
-        {{ currentPage?.label || 'QQ农场智能助手' }}
+        {{ currentPage?.label || 'qq农场助手' }}
       </h1>
     </div>
     <div class="flex shrink-0 items-center gap-1">
@@ -43,7 +43,7 @@ function toggleNavigation() {
         <div class="text-xl" :class="navigationIcon" />
       </NButton>
       <ThemeSwitcher />
-      <GameSpaceSwitch />
+      <GameSpaceSwitch v-if="!isDesktop" compact />
     </div>
   </header>
 </template>

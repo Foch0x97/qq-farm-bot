@@ -4,6 +4,7 @@ import NProgress from 'nprogress'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAppUpdateStore } from '@/stores/app-update'
 import { allMenuRoutes } from './menu'
+import { legacyConfigurationRoute } from './settings-tabs'
 import 'nprogress/nprogress.css'
 
 NProgress.configure({ showSpinner: false })
@@ -63,6 +64,10 @@ const router = createRouter({
       })),
     },
     {
+      path: '/ranch/strategy',
+      redirect: to => ({ name: 'ranch-Configuration', query: { ...to.query, tab: 'strategy' }, hash: to.hash }),
+    },
+    {
       path: '/mystery-shop',
       name: 'mystery-shop',
       redirect: to => ({ name: 'game-mall', query: { ...to.query, tab: 'mystery' }, hash: to.hash }),
@@ -77,6 +82,10 @@ const router = createRouter({
 
 router.beforeEach(async (to, _from) => {
   NProgress.start()
+
+  const configurationRoute = legacyConfigurationRoute(to.name, to.query.tab)
+  if (configurationRoute)
+    return { name: configurationRoute, query: to.query, hash: to.hash, replace: true }
 
   if (to.name === 'login') {
     if (!adminToken.value) {

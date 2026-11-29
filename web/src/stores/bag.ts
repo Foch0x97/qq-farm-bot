@@ -8,10 +8,13 @@ export const useBagStore = defineStore('bag', () => {
   const originalItems = ref<any[]>([])
   const systemItems = ref<any[]>([])
   const loading = ref(false)
+  const loadedAccountId = ref('')
+  let fetchSequence = 0
   let pendingFetch: Promise<void> | null = null
   let pendingAccountId = ''
 
   function clearBag() {
+    loadedAccountId.value = ''
     allItems.value = []
     originalItems.value = []
     systemItems.value = []
@@ -31,6 +34,7 @@ export const useBagStore = defineStore('bag', () => {
     if (pendingFetch && pendingAccountId === requestedId)
       return pendingFetch
 
+    const sequence = ++fetchSequence
     loading.value = true
     const request = (async () => {
       try {
@@ -39,26 +43,23 @@ export const useBagStore = defineStore('bag', () => {
         })
         const acc = useAccountStore()
         const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
-        if (curId !== requestedId)
+        if (curId !== requestedId || sequence !== fetchSequence)
           return
         if (res.data.ok && res.data.data) {
           allItems.value = Array.isArray(res.data.data.items) ? res.data.data.items : []
           originalItems.value = Array.isArray(res.data.data.originalItems) ? res.data.data.originalItems : []
           systemItems.value = Array.isArray(res.data.data.systemItems) ? res.data.data.systemItems : []
+          loadedAccountId.value = requestedId
         }
         else if (res.data && res.data.ok === false && res.data.error) {
-          allItems.value = []
-          originalItems.value = []
-          systemItems.value = []
+          clearBag()
         }
       }
       catch (e) {
         const acc = useAccountStore()
         const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
-        if (curId === requestedId) {
-          allItems.value = []
-          originalItems.value = []
-          systemItems.value = []
+        if (curId === requestedId && sequence === fetchSequence) {
+          clearBag()
         }
         console.error(e)
       }
@@ -113,6 +114,7 @@ export const useBagStore = defineStore('bag', () => {
     originalItems,
     systemItems,
     dashboardItems,
+    loadedAccountId,
     loading,
     fetchBag,
     clearBag,

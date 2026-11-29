@@ -316,6 +316,7 @@ async function automateFriend(
     shouldYield: (acted: boolean) => boolean = () => false,
     onOutcome?: (outcome: any, nickname: string) => void,
     progress: FriendPatrolProgress = {},
+    beforeSteal: () => boolean = () => true,
 ): Promise<any> {
     return visit(hostGid, async (entry, ranches, host) => {
         const results: any[] = [];
@@ -352,7 +353,7 @@ async function automateFriend(
         if (!progress.stealChecked) {
             if (enabled('steal')) {
                 const plan = quote(host, ranches);
-                if (!plan.skipped) await act(plan, () => commitSteal(host, ranches, plan));
+                if (!plan.skipped && beforeSteal()) await act(plan, () => commitSteal(host, ranches, plan));
             }
             progress.stealChecked = true;
         }

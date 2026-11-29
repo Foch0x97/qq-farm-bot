@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import type { ActivityDirectoryItemDto, ActivityRulesDto } from '@/stores/activity-center'
 import { NButton } from 'naive-ui/es/button'
+import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { NTab, NTabs } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ActivityRulesDialog from '@/components/activity/ActivityRulesDialog.vue'
-import StarSandExchangeDialog from '@/components/activity/StarSandExchangeDialog.vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { MAPLE_MARKET_CURRENCY_ICON, MAPLE_MARKET_GOODS, MAPLE_MARKET_ICON } from '@/constants/maple-market'
 import { useAccountStore } from '@/stores/account'
+import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 
@@ -54,9 +55,20 @@ const pendingAction = ref(false)
 const dailyAutoShare = ref<boolean | null>(null)
 const autoShareSaving = ref(false)
 const toast = useToastStore()
-const selectedExchange = ref<{ index: number, price: number, remaining: number } | null>(null)
+const exchangeQuantities = ref<Record<number, number>>({})
 const refreshCount = ref(0)
 const { currentAccountId } = storeToRefs(useAccountStore())
+const { mapleShareReceipt, realtimeConnected } = storeToRefs(useStatusStore())
+
+watch(mapleShareReceipt, (receipt) => {
+  if (receipt && receipt.accountId === currentAccountId.value)
+    refreshCount.value++
+})
+
+watch(realtimeConnected, (connected) => {
+  if (connected && (loadError.value || dailyAutoShare.value === true && overview.value?.sharedToday !== true))
+    refreshCount.value++
+})
 
 watch(currentAccountId, async (accountId, _, onCleanup) => {
   dailyAutoShare.value = null
@@ -119,7 +131,7 @@ watch([currentAccountId, refreshCount], async ([accountId], [previousAccountId],
     overview.value = null
     showRules.value = false
     showRecords.value = false
-    selectedExchange.value = null
+    exchangeQuantities.value = {}
   }
   loadError.value = ''
   loading.value = Boolean(accountId)
@@ -141,8 +153,9 @@ watch([currentAccountId, refreshCount], async ([accountId], [previousAccountId],
   }
   catch (error) {
     if (!controller.signal.aborted) {
-      overview.value = null
       loadError.value = getApiErrorMessage(error, '暂时无法读取小铺数据')
+      if (overview.value)
+        loadError.value += '，下方保留上次成功读取的数据。'
     }
   }
   finally {
@@ -179,65 +192,50 @@ watch([showRecords, currentAccountId], async ([open, accountId], _, onCleanup) =
   }
 })
 
+const exchangeBalance = computed(() => overview.value?.catalog?.coinBalance ?? null)
 const exchangeGoods = computed(() => {
   const catalog = new Map(overview.value?.catalog?.goods.map(item => [item.index, item]))
-  return MAPLE_MARKET_GOODS.map(item => ({
-    ...item,
-    price: catalog.get(item.index)?.price ?? item.price,
-    limit: catalog.get(item.index)?.limit ?? item.limit,
-    remaining: catalog.get(item.index)?.remaining ?? null,
-  }))
-})
-const exchangeBalance = computed(() => overview.value?.catalog?.coinBalance ?? null)
-const currency = { id: '1033', name: '福气币', count: '0', image: MAPLE_MARKET_CURRENCY_ICON, rarity: 0 }
-const exchangeShop = computed(() => ({
-  currency,
-  currencies: [],
-  balance: exchangeBalance.value,
-  balanceKnown: exchangeBalance.value != null,
-}))
-
-function exchangeMax(item: { remaining: number | null, price: number }) {
-  return purchaseMaxCount({
-    limitRemaining: item.remaining ?? 0,
-    costs: [{ count: item.price, balance: exchangeBalance.value }],
+  return MAPLE_MARKET_GOODS.map((item) => {
+    const entry = catalog.get(item.index)
+    const price = entry?.price ?? item.price
+    const remaining = entry?.remaining ?? null
+    const maximum = purchaseMaxCount({
+      limitRemaining: remaining ?? 0,
+      costs: [{ count: price, balance: exchangeBalance.value }],
+    })
+    const quantity = Math.min(exchangeQuantities.value[item.index] ?? 1, maximum || 1)
+    return { ...item, price, remaining, limit: entry?.limit ?? item.limit, maximum, quantity }
   })
-}
-
-function canExchange(item: { remaining: number | null, price: number }) {
-  return !loading.value && !pendingAction.value && exchangeMax(item) > 0
-}
-
-const dialogGoods = computed(() => {
-  const selected = selectedExchange.value
-  const item = exchangeGoods.value.find(row => row.index === selected?.index)
-  if (!selected || !item)
-    return null
-  return {
-    id: String(item.index),
-    name: item.name,
-    item: { id: String(item.id), name: item.name, count: '1', image: item.image, rarity: 0 },
-    cost: { ...currency, count: String(selected.price) },
-    balanceKnown: exchangeBalance.value != null,
-    maxExchangeCountKnown: true,
-    maxExchangeCount: String(exchangeMax(selected)),
-  }
 })
 
-function openExchange(item: (typeof exchangeGoods.value)[number]) {
-  if (item.remaining != null && canExchange(item))
-    selectedExchange.value = { index: item.index, price: item.price, remaining: item.remaining }
+type ExchangeItem = (typeof exchangeGoods.value)[number]
+
+function canExchange(item: ExchangeItem) {
+  return !loading.value && !loadError.value && !pendingAction.value && item.maximum > 0
 }
 
-function confirmExchange(id: string, count: number) {
-  const selected = selectedExchange.value
-  if (selected && String(selected.index) === id)
-    return submitAction('exchange', { ...selected, count })
+function setExchangeQuantity(item: ExchangeItem, value: number | null) {
+  if (canExchange(item))
+    exchangeQuantities.value[item.index] = Math.max(1, Math.min(item.maximum, Math.floor(value ?? 1)))
+}
+
+async function exchangeItem(item: ExchangeItem) {
+  if (!canExchange(item) || item.remaining === null)
+    return
+  const accountId = currentAccountId.value
+  const exchanged = await submitAction('exchange', {
+    index: item.index,
+    price: item.price,
+    remaining: item.remaining,
+    count: item.quantity,
+  })
+  if (exchanged && currentAccountId.value === accountId)
+    delete exchangeQuantities.value[item.index]
 }
 
 async function submitAction(action: 'claim-seeds' | 'share' | 'exchange', payload?: object) {
   const accountId = currentAccountId.value
-  if (!accountId || pendingAction.value || loading.value)
+  if (!accountId || pendingAction.value || loading.value || loadError.value)
     return
   pendingAction.value = true
   try {
@@ -265,6 +263,7 @@ async function submitAction(action: 'claim-seeds' | 'share' | 'exchange', payloa
       }
       toast.success(messages[action])
     }
+    return true
   }
   catch (error) {
     if (currentAccountId.value === accountId)
@@ -272,11 +271,8 @@ async function submitAction(action: 'claim-seeds' | 'share' | 'exchange', payloa
   }
   finally {
     pendingAction.value = false
-    if (currentAccountId.value === accountId) {
-      if (action === 'exchange')
-        selectedExchange.value = null
+    if (currentAccountId.value === accountId)
       refreshCount.value++
-    }
   }
 }
 
@@ -377,7 +373,7 @@ const activityPeriod = computed(() => {
               />
               <NButton
                 secondary
-                :disabled="!overview?.seedsClaimed || overview.sharedToday !== false || pendingAction || loading"
+                :disabled="!overview?.seedsClaimed || overview.sharedToday !== false || pendingAction || loading || !!loadError"
                 @click="submitAction('share')"
               >
                 <template #icon>
@@ -412,7 +408,7 @@ const activityPeriod = computed(() => {
               <p>{{ step.copy }}</p>
               <NButton
                 v-if="step.title === '领取种子' && overview?.seedsClaimed === false"
-                secondary size="small" :disabled="pendingAction || loading" @click="submitAction('claim-seeds')"
+                secondary size="small" :disabled="pendingAction || loading || !!loadError" @click="submitAction('claim-seeds')"
               >
                 领取
               </NButton>
@@ -443,13 +439,30 @@ const activityPeriod = computed(() => {
               </div>
             </div>
             <div class="maple-good__action">
-              <span class="maple-good__price" :aria-label="`${item.price} 福气币`">
-                <img :src="MAPLE_MARKET_CURRENCY_ICON" width="18" height="18" alt="">
-                <strong>{{ numberFormat.format(item.price) }}</strong>
+              <span class="maple-good__price" :title="`单价 ${numberFormat.format(item.price)} 福气币`">
+                <img :src="MAPLE_MARKET_CURRENCY_ICON" width="18" height="18" alt="福气币">
+                <strong>{{ numberFormat.format(BigInt(item.price) * BigInt(item.quantity)) }}</strong>
               </span>
-              <NButton size="small" secondary :disabled="!canExchange(item)" :aria-label="`兑换${item.name}`" @click="openExchange(item)">
-                兑换
-              </NButton>
+              <div class="maple-good__controls">
+                <NInputNumber
+                  :value="item.quantity"
+                  :min="1" :max="item.maximum || 1" :precision="0"
+                  size="small" class="maple-good__quantity"
+                  :disabled="!canExchange(item)"
+                  :input-props="{ 'aria-label': `${item.name}兑换数量`, inputmode: 'numeric' }"
+                  @update:value="setExchangeQuantity(item, $event)"
+                />
+                <NButton
+                  v-if="item.maximum > 1"
+                  size="small" secondary :disabled="!canExchange(item) || item.quantity >= item.maximum"
+                  :aria-label="`${item.name}最大可兑换数量`" @click="setExchangeQuantity(item, item.maximum)"
+                >
+                  最大
+                </NButton>
+                <NButton size="small" secondary :disabled="!canExchange(item)" :aria-label="`兑换${item.name}`" @click="exchangeItem(item)">
+                  兑换
+                </NButton>
+              </div>
             </div>
           </li>
         </ul>
@@ -469,10 +482,6 @@ const activityPeriod = computed(() => {
         </li>
       </ul>
     </NModal>
-    <StarSandExchangeDialog
-      :open="!!selectedExchange" :goods="dialogGoods" :shop="exchangeShop" :pending="pendingAction"
-      @close="selectedExchange = null" @confirm="confirmExchange"
-    />
     <ActivityRulesDialog :open="showRules" :rules="overview?.rules" @close="showRules = false" />
   </section>
 </template>
@@ -669,6 +678,17 @@ const activityPeriod = computed(() => {
   gap: 6px;
 }
 
+.maple-good__controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.maple-good__quantity {
+  width: 104px;
+}
+
 .maple-good__price {
   display: inline-flex;
   align-items: center;
@@ -699,6 +719,17 @@ const activityPeriod = computed(() => {
 
   .maple-good {
     gap: 8px;
+  }
+
+  .maple-good__action {
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    justify-items: stretch;
+  }
+
+  .maple-good__action .maple-good__price {
+    justify-self: start;
   }
 
   .maple-good :deep(.item-image) {

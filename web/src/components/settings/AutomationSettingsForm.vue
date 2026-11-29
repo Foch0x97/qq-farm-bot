@@ -8,6 +8,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
 import RanchCubPriority from './RanchCubPriority.vue'
+import StrategySettingsCard from './StrategySettingsCard.vue'
 
 export type AutomationSettingsFormModel = Pick<
   SettingsState,
@@ -92,20 +93,11 @@ const ranchFeedStages = [
   <div class="space-y-4">
     <div class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
       <div v-if="inRanch" class="automation-card-column">
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600 dark:bg-green-900/25 dark:text-green-400">
-              <span class="i-fa-solid-paw text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-                {{ panel === 'strategy' ? '养殖策略' : '日常牧场' }}
-              </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                {{ panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励' }}
-              </p>
-            </div>
-          </div>
+        <StrategySettingsCard
+          :title="panel === 'strategy' ? '养殖策略' : '日常牧场'"
+          :description="panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励'"
+          icon="i-fa-solid-paw"
+        >
           <div v-if="panel === 'automation'" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div
               v-for="[key, label, stageKey] in ranchSwitches"
@@ -130,9 +122,6 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_grass_threshold_percent" class="w-full" label="牧草余量不超过（%）时补充" type="number" min="1" max="100" step="1" :disabled="!settings.automation.ranch_grass" />
             </div>
-            <div class="automation-setting-item">
-              <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔（分钟）" type="number" min="1" max="60" step="1" />
-            </div>
           </div>
           <div v-if="panel === 'automation'" class="mt-4">
             <h4 class="mb-2 text-sm font-bold">
@@ -146,7 +135,7 @@ const ranchFeedStages = [
           </div>
           <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <BaseSelect v-model="settings.automation.ranch_strategy" label="养殖策略" :options="ranchStrategies" />
-            <BaseSelect v-if="settings.automation.ranch_strategy === 'bag_priority'" v-model="settings.automation.ranch_bag_fallback" label="同类幼崽用完后" :options="ranchStrategies.slice(0, 2)" />
+            <BaseSelect v-if="settings.automation.ranch_strategy === 'bag_priority'" v-model="settings.automation.ranch_bag_fallback" label="第二优先策略" :options="ranchStrategies.slice(0, 2)" />
             <template v-if="settings.automation.ranch_strategy === 'preferred' || settings.automation.ranch_strategy === 'bag_priority' && settings.automation.ranch_bag_fallback === 'preferred'">
               <p v-if="ranchAnimalOptionsLoading" class="col-span-full text-sm text-gray-500 dark:text-gray-400" role="status">
                 正在读取牧场动物选项…
@@ -172,7 +161,7 @@ const ranchFeedStages = [
             :connected="connected"
             class="mt-4"
           />
-        </section>
+        </StrategySettingsCard>
       </div>
 
       <div v-if="!inRanch" class="automation-card-column">
@@ -196,7 +185,7 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.farm" class="automation-setting-item" label="自动种植收获" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.farm_harvest_tiangong" label="自动收获天工作物" />
+              <BaseSwitch v-model="settings.automation.farm_harvest_tiangong" class="automation-setting-item" label="自动收获天工作物" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_push" class="automation-setting-item" label="推送触发巡田" />

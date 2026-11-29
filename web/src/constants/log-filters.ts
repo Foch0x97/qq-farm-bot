@@ -83,7 +83,7 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '出售成功', value: 'sell_success' },
   { label: '土地升级', value: 'upgrade_land' },
   { label: '土地解锁', value: 'unlock_land' },
-  { label: '好友巡查', value: 'friend_cycle' },
+  { label: '好友农场巡查', value: 'friend_cycle' },
   { label: '访问好友', value: 'visit_friend' },
   { label: '牧场巡查', value: 'ranch_automation' },
   { label: '购买牧场商品', value: 'ranch_buy' },

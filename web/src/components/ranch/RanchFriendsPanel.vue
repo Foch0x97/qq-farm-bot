@@ -462,7 +462,7 @@ async function reloadList() {
                   <div class="friend-overview__stats">
                     <span class="friend-stat">牧场等级 <b>{{ entry.detail.level }}</b></span>
                     <span v-if="entry.detail.feedMachine" class="friend-stat">
-                      <span class="i-carbon-wheat text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <span class="i-fa-solid-egg text-amber-600 dark:text-amber-400" aria-hidden="true" />
                       <span>牧草机 <b>{{ formatCount(entry.detail.feedMachine.count) }} / {{ formatCount(entry.detail.feedMachine.capacity) }}</b></span>
                     </span>
                     <span class="friend-stat" :class="{ 'is-zero': !entry.detail.strokeRemaining }">
@@ -497,7 +497,7 @@ async function reloadList() {
                       @click="openGrassDialog(entry.gid)"
                     >
                       <template #icon>
-                        <span class="i-carbon-wheat" />
+                        <span class="i-carbon-box" />
                       </template>
                       {{ entry.grassRoom <= 0 ? '牧草已满' : !entry.grassLimit ? '牧草库存不足' : '赠送牧草' }}
                     </NButton>

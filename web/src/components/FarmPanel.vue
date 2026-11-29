@@ -7,30 +7,32 @@ import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import LandCard from '@/components/FarmLandCard.vue'
 import LandDetailModal from '@/components/LandDetailModal.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
+import { useBagStore } from '@/stores/bag'
 import { useFarmStore } from '@/stores/farm'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { formatFarmBucket } from '@/utils/farm-inventory'
 import { interactionItemTargetReason } from '@/utils/interaction-item-rules'
 
 const farmStore = useFarmStore()
 const accountStore = useAccountStore()
 const settingStore = useSettingStore()
 const statusStore = useStatusStore()
+const bagStore = useBagStore()
+const { dashboardItems, loadedAccountId: bagAccountId } = storeToRefs(bagStore)
 const toast = useToastStore()
 const route = useRoute()
 const {
   lands,
   summary,
   socialEvents,
-  career,
   loading,
   loaded,
   error,
@@ -43,6 +45,19 @@ const {
   fertilizeError,
 } = storeToRefs(farmStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
+const stock = computed(() => {
+  if (!currentAccountId.value || bagAccountId.value !== currentAccountId.value)
+    return []
+  return [
+    { id: 1011, label: '普通化肥', icon: 'i-fas-flask text-emerald-500', bucket: true },
+    { id: 1012, label: '有机化肥', icon: 'i-fas-vial text-emerald-500', bucket: true },
+    { id: 3001, label: '普通收藏点', icon: 'i-fas-bookmark text-violet-400' },
+    { id: 3002, label: '典藏收藏点', icon: 'i-fas-gem text-violet-400' },
+  ].map((item) => {
+    const entry = dashboardItems.value.find(row => Number(row.id) === item.id)
+    return { ...item, value: item.bucket ? formatFarmBucket(entry) : (Number(entry?.count) || 0).toLocaleString('zh-CN') }
+  })
+})
 const { settings } = storeToRefs(settingStore)
 const { status } = storeToRefs(statusStore)
 const detailLandId = ref<number | null>(null)
@@ -535,6 +550,7 @@ async function refreshFarmData() {
   await Promise.all([
     farmStore.fetchLands(accountId),
     farmStore.fetchInteractionItems(accountId),
+    bagStore.fetchBag(accountId),
     settingStore.fetchSettings(accountId),
   ])
 }
@@ -548,6 +564,7 @@ async function refreshFarm() {
   try {
     await Promise.all([
       farmStore.fetchLands(accountId),
+      bagStore.fetchBag(accountId),
       farmStore.fetchInteractionItems(accountId),
       settingStore.fetchSettings(accountId),
     ])
@@ -626,23 +643,14 @@ onUnmounted(() => {
             </NButton>
             <NPopover v-if="!selecting" trigger="click" placement="bottom-end" :show-arrow="false">
               <template #trigger>
-                <NButton size="small" circle quaternary title="土地概况与操作" aria-label="土地概况与操作">
+                <NButton size="small" circle quaternary title="土地操作" aria-label="土地操作">
                   <template #icon>
                     <span class="i-carbon-overflow-menu-horizontal" />
                   </template>
                 </NButton>
               </template>
               <div class="w-60 space-y-3">
-                <div class="grid grid-cols-2 gap-2 text-xs text-gray-500">
-                  <span>可收 {{ loaded && !error ? (summary?.harvestable || 0) : '--' }}</span>
-                  <span>生长 {{ loaded && !error ? (summary?.growing || 0) : '--' }}</span>
-                  <span>空闲 {{ loaded && !error ? (summary?.empty || 0) : '--' }}</span>
-                  <span>枯萎 {{ loaded && !error ? (summary?.dead || 0) : '--' }}</span>
-                </div>
-                <div v-if="loaded && !error && career" class="flex flex-col gap-2 border-t border-gray-100 pt-3 text-xs dark:border-gray-700">
-                  <CareerHarvestSteal :career="career" compact />
-                </div>
-                <div class="grid grid-cols-2 gap-2 border-t border-gray-100 pt-3 dark:border-gray-700">
+                <div class="grid grid-cols-2 gap-2">
                   <NButton size="small" :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || !lands.some(isFertilizeCandidate)" @click="fertilizerConfirmVisible = true">
                     一键施肥
                   </NButton>
@@ -693,7 +701,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- Summary：左侧是当前土地状态，右侧是生涯数据；颜色只留给图标 -->
+      <!-- 土地状态与当前库存 -->
       <div class="farm-summary shrink-0 border-b border-gray-100 px-4 py-3 dark:border-gray-700 sm:px-5">
         <div class="farm-summary__states">
           <span v-for="item in summaryItems" :key="item.key" class="farm-state" :class="{ 'is-zero': item.value === 0 }">
@@ -704,21 +712,12 @@ onUnmounted(() => {
             {{ item.label }}<b>{{ loaded && !error ? item.value : '--' }}</b>
           </span>
         </div>
-        <template v-if="loaded && !error && career">
-          <div class="farm-summary__career">
-            <CareerHarvestSteal :career="career" compact />
-          </div>
-          <NPopover trigger="click" placement="bottom-end" :show-arrow="false">
-            <template #trigger>
-              <button type="button" class="farm-summary__career-toggle" aria-label="查看生涯统计">
-                <span class="i-carbon-chart-relationship" />生涯
-              </button>
-            </template>
-            <div class="flex flex-col gap-2 text-sm">
-              <CareerHarvestSteal :career="career" compact />
-            </div>
-          </NPopover>
-        </template>
+        <div v-if="stock.length && currentAccountConnected" class="farm-summary__stock" aria-label="库存">
+          <strong class="text-xs text-gray-500">库存</strong>
+          <span v-for="item in stock" :key="item.id">
+            <span :class="item.icon" aria-hidden="true" />{{ item.label }}<b>{{ item.value }}</b>
+          </span>
+        </div>
       </div>
 
       <!-- Grid -->
@@ -1086,27 +1085,24 @@ onUnmounted(() => {
   opacity: 0.65;
 }
 
-.farm-summary__career {
+.farm-summary__stock {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 16px;
 }
 
-.farm-summary__career-toggle {
-  display: none;
+.farm-summary__stock > span {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   color: var(--ui-muted);
+  font-size: 12px;
 }
 
-@media (max-width: 639px) {
-  .farm-summary__career {
-    display: none;
-  }
-
-  .farm-summary__career-toggle {
-    display: inline-flex;
-  }
+.farm-summary__stock b {
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .farm-actions {
@@ -1137,8 +1133,7 @@ onUnmounted(() => {
     display: flex;
   }
 
-  .farm-actions,
-  .farm-summary {
+  .farm-actions {
     display: none;
   }
 }

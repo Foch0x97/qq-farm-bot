@@ -1,16 +1,13 @@
 <script setup lang="ts">
+import type { CareerHarvestSteal as Career } from '@/components/CareerHarvestSteal.vue'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 
-defineProps<{
-  career: { harvest: number, mature: number, steal: number }
-}>()
+defineProps<{ career: Career, title: string }>()
 </script>
 
 <template>
   <section class="ov-card">
-    <h3 class="ov-card__title">
-      牧场生涯
-    </h3>
+    <h3 class="ov-card__title">{{ title }}</h3>
     <CareerHarvestSteal :career="career" variant="tiles" />
   </section>
 </template>

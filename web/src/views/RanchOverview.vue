@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { useDebounceFn, useNow } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { BUCKETS, formatCount, formatDuration, formatHours, RANCH_IMAGE, sortFacilities, useRanchClock, useRanchLoader, useRanchUnmountReset } from '@/components/ranch/ranch-shared'
-import RanchCareerPanel from '@/components/ranch/RanchCareerPanel.vue'
+import LevelForecast from '@/components/LevelForecast.vue'
+import OverviewActivityCards from '@/components/OverviewActivityCards.vue'
+import OverviewCareerPanel from '@/components/OverviewCareerPanel.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import RunLogCard from '@/components/RunLogCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -23,15 +26,13 @@ useRanchUnmountReset()
 const facilities = computed<any[]>(() => sortFacilities(state.value?.facilities || []))
 const pens = computed(() => facilities.value.filter(f => f.ranch))
 const animals = computed(() => pens.value.flatMap(f => (f.ranch.animals || []).map((animal: any) => ({ animal, pen: f.name }))))
-const capacity = computed(() => pens.value.reduce((sum, f) => sum + (Number(f.ranch.capacity) || 0), 0))
-const shelvesReady = computed(() => pens.value.reduce((sum, f) => sum + f.ranch.shelves.filter((s: any) => s.canCollect).length, 0))
-const hazards = computed(() => pens.value.reduce((sum, f) => sum + (f.ranch.hazards?.length || 0), 0))
 const blocked = computed(() => animals.value.filter(({ animal }) => animal.grassBlocked).length)
 
 const displayName = computed(() => {
   const account = currentAccount.value
   const live = String(status.value?.accountId || '') === String(account?.id || '') ? status.value?.status?.name : ''
-  return live || account?.nick || account?.name || '我的牧场'
+  const name = live || account?.nick || account?.name || '我的牧场'
+  return account?.name && account.name !== name ? `${name} (${account.name})` : name
 })
 const avatar = computed(() => {
   const account = currentAccount.value
@@ -41,6 +42,16 @@ const avatar = computed(() => {
 const failedAvatar = ref('')
 watch(avatar, () => failedAvatar.value = '')
 const platformLabel = computed(() => getPlatformLabel(currentAccount.value?.platform))
+const clock = useNow({ interval: 1000 })
+const statusReceivedAt = ref(Date.now())
+const liveStatus = computed(() => String(status.value?.accountId || '') === String(currentAccountId.value || '') ? status.value : null)
+watch(liveStatus, () => { statusReceivedAt.value = Date.now() }, { immediate: true })
+const statusAge = computed(() => Math.max(0, Math.floor((clock.value.getTime() - statusReceivedAt.value) / 1000)))
+const uptime = computed(() => liveStatus.value ? (Number(liveStatus.value.uptime) || 0) + statusAge.value : 0)
+const expRate = computed(() => {
+  const rate = state.value?.experience?.expPerHour
+  return typeof rate === 'number' && Number.isFinite(rate) ? `${formatCount(Math.floor(rate))}/时` : '待统计'
+})
 
 const expPercent = computed(() => {
   const needed = Number(state.value?.neededExp) || 0
@@ -71,23 +82,43 @@ const stockTiles = computed(() => {
   ]
 })
 
-const todo = computed(() => [
-  { key: 'harvest', label: '可收获', icon: 'i-carbon-wheat text-amber-500', value: animals.value.filter(({ animal }) => animal.canHarvest).length + shelvesReady.value },
-  { key: 'produce', label: '可生产', icon: 'i-carbon-circle-dash text-green-500', value: animals.value.filter(({ animal }) => animal.canProduce).length },
-  { key: 'feed', label: '可喂养', icon: 'i-carbon-flash text-sky-500', value: animals.value.filter(({ animal }) => animal.canFeed).length },
-  { key: 'clean', label: '待清理', icon: 'i-carbon-clean text-violet-400', value: hazards.value },
-])
+function countdown(remain: number | null | undefined, quiet: boolean | undefined) {
+  if (!isOnline.value) return '账号未登录'
+  if (quiet) return '静默中'
+  if (remain === null) return '暂无待巡查'
+  if (remain === undefined) return '--:--:--'
+  const seconds = Math.max(0, remain - statusAge.value)
+  return seconds ? formatUptime(seconds) : '巡查中…'
+}
+function formatUptime(seconds: number) {
+  const part = (value: number) => String(Math.floor(value)).padStart(2, '0')
+  return `${part(seconds / 3600)}:${part(seconds / 60 % 60)}:${part(seconds % 60)}`
+}
+const patrols = computed(() => {
+  const next = liveStatus.value?.ranchNextChecks
+  return [
+    { label: '巡查', icon: 'i-fa-solid-paw text-green-500', value: countdown(next?.ownRemainSec, next?.ownQuiet) },
+    { label: '好友巡查', icon: 'i-carbon-collaborate text-blue-500', value: countdown(next?.friendRemainSec, next?.friendQuiet) },
+  ]
+})
+
+const refreshAfterOperation = useDebounceFn((accountId: string) => {
+  if (accountId === currentAccountId.value && isOnline.value && !loading.value)
+    void refresh()
+}, 750)
+watch(() => [liveStatus.value?.ranchOperations?.harvest, liveStatus.value?.ranchOperations?.produce] as const,
+  ([harvest, produce], [previousHarvest, previousProduce]) => {
+    if (state.value?.unlocked && currentAccountId.value && (harvest !== previousHarvest || produce !== previousProduce))
+      void refreshAfterOperation(currentAccountId.value)
+  })
 
 const todayOperations = computed(() => {
-  const current = status.value
-  if (String(current?.accountId || '') !== String(currentAccountId.value || '') || !current?.ranchOperations)
-    return []
-  const operations = current.ranchOperations
+  const operations = liveStatus.value?.ranchOperations
   return [
-    { key: 'harvest', label: '收获', count: operations.harvest },
-    { key: 'produce', label: '生产', count: operations.produce },
-    { key: 'helpFarming', label: '帮忙清理', count: operations.helpFarming },
-    { key: 'steal', label: '偷取货架', count: operations.steal },
+    { key: 'harvest', label: '收获', icon: 'i-fa-solid-egg', count: formatCount(operations?.harvest ?? 0) },
+    { key: 'produce', label: '生产', icon: 'i-fa-solid-paw', count: formatCount(operations?.produce ?? 0) },
+    { key: 'helpFarming', label: '帮忙', icon: 'i-carbon-collaborate', count: formatCount(operations?.helpFarming ?? 0) },
+    { key: 'steal', label: '偷取', icon: 'i-carbon-run', count: formatCount(operations?.steal ?? 0) },
   ]
 })
 
@@ -121,11 +152,11 @@ function facilityMeter(f: any) {
               <div class="min-w-0 flex-1">
                 <div class="ov-account__name-row">
                   <strong class="ov-account__name" :title="displayName">{{ displayName }}</strong>
-                  <span class="ov-level">牧场 Lv.{{ state.level }}</span>
+                  <span class="ov-level">Lv.{{ state.level }}</span>
                 </div>
                 <div class="ov-presence">
                   <span class="ov-presence__state" :class="isOnline ? 'is-online' : 'is-offline'">{{ isOnline ? '在线' : '离线' }}</span>
-                  <span class="ov-presence__item"><span class="i-carbon-pet-image-o" />饲养 {{ animals.length }} / {{ capacity }}</span>
+                  <span v-if="isOnline && liveStatus" class="ov-presence__item"><span class="i-carbon-time" />已运行 {{ formatUptime(uptime) }}</span>
                   <span v-if="platformLabel" class="ov-presence__item">{{ platformLabel }}</span>
                 </div>
               </div>
@@ -138,7 +169,7 @@ function facilityMeter(f: any) {
 
             <div class="ov-exp">
               <div class="ov-exp__labels">
-                <span>牧场经验</span>
+                <span>经验</span>
                 <span class="ov-exp__value">
                   {{ formatCount(state.currentExp) }} / {{ state.neededExp ? formatCount(state.neededExp) : '—' }}
                   <b>{{ Math.floor(expPercent) }}%</b>
@@ -150,7 +181,9 @@ function facilityMeter(f: any) {
             </div>
 
             <div class="ov-account__foot">
-              <span>{{ expHint }}</span>
+              <span>本次经验/时 <b>{{ expRate }}</b></span>
+              <LevelForecast v-if="isOnline && state.experience?.forecast" space="ranch" :forecast="state.experience.forecast" />
+              <span v-else>{{ expHint }}</span>
             </div>
           </section>
 
@@ -170,7 +203,7 @@ function facilityMeter(f: any) {
           <!-- 库存：牧草、便便与罐头桶 -->
           <section class="ov-card">
             <h3 class="ov-card__title">
-              牧场库存
+              库存
             </h3>
             <div class="ov-tiles">
               <div v-for="item in stockTiles" :key="item.key" class="ov-tile">
@@ -181,7 +214,7 @@ function facilityMeter(f: any) {
           </section>
         </div>
 
-        <RanchCareerPanel v-if="state.career" :key="currentAccountId" :career="state.career" />
+        <OverviewCareerPanel v-if="state.career" :key="currentAccountId" :career="state.career" title="牧场生涯" />
       </div>
 
       <div v-if="blocked" class="ranch-alert" role="status">
@@ -196,43 +229,8 @@ function facilityMeter(f: any) {
         <!-- 运行日志按账号记录，与农场概览共用 -->
         <RunLogCard />
 
-        <div class="min-w-0 flex flex-col gap-6 md:w-1/4">
-          <section v-if="todayOperations.length" class="farm-card rounded-2xl p-5">
-            <h3 class="mb-3 flex items-center gap-2 text-lg font-display font-medium">
-              <span class="i-carbon-chart-column" aria-hidden="true" />今日收益统计
-            </h3>
-            <dl class="grid grid-cols-2 gap-2">
-              <div v-for="item in todayOperations" :key="item.key" class="ranch-todo" :class="{ 'is-zero': !item.count }">
-                <dt class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ item.label }}
-                </dt>
-                <dd class="m-0 tabular-nums font-semibold">
-                  {{ formatCount(item.count) }}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <!-- 待处理 -->
-          <section class="farm-card rounded-2xl p-5">
-            <header class="ranch-card-head">
-              <h3 class="flex items-center gap-2 text-lg font-display font-medium">
-                <span class="i-carbon-task" /> <span>待处理</span>
-              </h3>
-              <BaseButton variant="text" size="sm" to="/ranch/personal">
-                管理动物<span class="i-carbon-chevron-right" aria-hidden="true" />
-              </BaseButton>
-            </header>
-            <div class="grid grid-cols-2 gap-2 2xl:gap-3">
-              <div v-for="item in todo" :key="item.key" class="ranch-todo" :class="{ 'is-zero': !item.value }">
-                <div class="flex items-center gap-2">
-                  <span class="select-none text-base" :class="item.icon" />
-                  <span class="text-xs text-gray-500">{{ item.label }}</span>
-                </div>
-                <b>{{ item.value }}</b>
-              </div>
-            </div>
-          </section>
+        <div class="min-w-0 flex flex-col gap-6 md:w-1/4 md:self-start">
+          <OverviewActivityCards :online="isOnline" :patrols="patrols" :operations="todayOperations" />
 
           <!-- 设施 -->
           <section class="farm-card rounded-2xl p-5">
@@ -292,32 +290,6 @@ function facilityMeter(f: any) {
 
 .ranch-alert > :last-child {
   margin-left: auto;
-}
-
-.ranch-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.ranch-todo {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--ui-surface-soft);
-  font-variant-numeric: tabular-nums;
-}
-
-.ranch-todo b {
-  font-size: 15px;
-}
-
-.ranch-todo.is-zero {
-  opacity: 0.6;
 }
 
 .ranch-facilities {

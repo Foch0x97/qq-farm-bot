@@ -1,3 +1,4 @@
+import { ranchExperienceOverview } from './experience';
 import { getRanchFriendList } from './friend-roster';
 
 export {};
@@ -8,6 +9,7 @@ const { getServerTimeSec } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
 const { getUserState } = require('../../utils/network');
 const { getCareerInfoOrNull } = require('../career');
+const { getAutomation } = require('../../models/store');
 
 function bagItems(bag: any): any[] {
     return [...bag.physical_items, ...bag.virtual_items];
@@ -253,7 +255,11 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
         const raw = await loadRaw(cells);
         const state = snapshot(raw);
         state.pendingOperations = require('./operation-state').forCurrentAccount().pending().map(pendingOperationView);
-        if (view === 'overview') state.career = await ranchCareer(getUserState().gid);
+        if (view === 'overview') {
+            const animals = raw.cells.facilities.flatMap((facility: any) => facility.ranch?.animals || []);
+            state.experience = ranchExperienceOverview(animals, state, getAutomation());
+            state.career = await ranchCareer(getUserState().gid);
+        }
         if (view === 'bag') state.bag = inventory(raw);
         if (view === 'shop') state.shop = await catalog(raw, Number(shopId ?? 5));
         if (view === 'market') state.market = await market(raw);

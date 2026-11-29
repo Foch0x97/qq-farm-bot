@@ -11,12 +11,14 @@ const props = withDefaults(defineProps<{
   /** 距离下一阶段的剩余时间文本，由父组件按服务器时钟计算。 */
   remaining?: string
   actionable?: boolean
+  selecting?: boolean
+  selected?: boolean
   friend?: boolean
   disabled?: boolean
   buckets?: ReadonlyArray<{ id: number, name: string, seconds?: number | string }>
 }>(), { pen: '', remaining: '', actionable: false, friend: false, disabled: false })
 
-const emit = defineEmits<{ produce: [], harvest: [], feed: [bucketType: 1 | 2, produceAfterFeed: boolean], release: [], stroke: [] }>()
+const emit = defineEmits<{ produce: [], harvest: [], feed: [bucketType: 1 | 2, produceAfterFeed: boolean], release: [], stroke: [], select: [] }>()
 const failed = ref(false)
 watch(() => props.animal?.image, () => failed.value = false)
 
@@ -42,7 +44,14 @@ const rounds = computed(() => {
 </script>
 
 <template>
-  <article class="pen" :class="[status ? `pen--${status.kind}` : '', { 'pen--giant': giant }]" :title="animal.name">
+  <article class="pen" :class="[status ? `pen--${status.kind}` : '', { 'pen--giant': giant, 'pen--selected': selected }]" :title="animal.name">
+    <button
+      v-if="selecting" type="button" class="pen__select"
+      :aria-label="`选择${animal.name}，第${animal.slot}栏`" :aria-pressed="!!selected"
+      :disabled="disabled" @click="emit('select')"
+    >
+      <span :class="selected ? 'i-carbon-checkbox-checked-filled' : 'i-carbon-checkbox'" aria-hidden="true" />
+    </button>
     <header class="pen__top">
       <span v-if="pen" class="pen__chip">{{ pen }}</span>
       <span v-if="giant" class="pen__giant" :title="weight ? `巨大 · ${weight}` : '巨大'">巨大<template v-if="weight"> {{ weight }}</template></span>
@@ -128,6 +137,32 @@ const rounds = computed(() => {
 
 .pen--blocked {
   border-color: color-mix(in srgb, var(--ui-warning) 60%, var(--pen-line));
+}
+
+.pen--selected {
+  border-color: var(--ui-primary);
+  box-shadow: inset 0 0 0 1px var(--ui-primary);
+}
+
+.pen__select {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  justify-content: flex-start;
+  padding: 8px;
+  border-radius: inherit;
+  color: var(--ui-primary);
+  font-size: 18px;
+}
+
+.pen__select:not(:disabled) {
+  cursor: pointer;
+}
+
+.pen__select:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
 }
 
 .pen__top {

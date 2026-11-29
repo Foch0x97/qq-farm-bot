@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
+import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { BUCKETS, formatCount, formatDuration, formatHours, RANCH_IMAGE, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
+import RanchAnimalActions from '@/components/ranch/RanchAnimalActions.vue'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import RanchFeedMenu from '@/components/ranch/RanchFeedMenu.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
@@ -80,7 +82,7 @@ const feedHint = computed(() => {
 })
 
 const summary = computed(() => [
-  { key: 'harvest', label: '可收获', icon: 'i-carbon-wheat text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.canHarvest).length },
+  { key: 'harvest', label: '可收获', icon: 'i-fa-solid-egg text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.canHarvest).length },
   { key: 'produce', label: '可生产', icon: 'i-carbon-circle-dash text-green-600 dark:text-green-400', value: animals.value.filter(({ animal }) => animal.canProduce).length },
   // 数的是「因缺草卡住成长」的动物只数，不是牧草库存，和下方 stock 里的「牧草」不是同一个量。
   { key: 'blocked', label: '因缺草受阻', unit: '只', icon: 'i-carbon-warning-alt text-amber-600 dark:text-amber-400', value: animals.value.filter(({ animal }) => animal.grassBlocked).length },
@@ -98,7 +100,58 @@ function animalRemaining(animal: any) {
   return seconds > 0 ? formatDuration(seconds) : ''
 }
 function target(animal: any) {
-  return { ranchId: animal.ranchId, animalId: animal.id }
+  return { ranchId: String(animal.ranchId), animalId: Number(animal.id) }
+}
+
+const selecting = ref(false)
+const selectedKeys = ref<string[]>([])
+const animalKey = (animal: any) => `${animal.ranchId}:${animal.id}`
+const chosen = computed(() => animals.value.map(row => row.animal).filter(animal => selectedKeys.value.includes(animalKey(animal))))
+const batch = {
+  feed: computed(() => chosen.value.filter(animal => animal.canFeed)),
+  produce: computed(() => chosen.value.filter(animal => animal.canProduce)),
+  harvest: computed(() => chosen.value.filter(animal => animal.canHarvest)),
+}
+const batchNormalUsed = computed(() => batch.feed.value.every(animal => animal.limitedCanUsed))
+
+watch(animals, (rows) => {
+  const remaining = new Set(rows.map(({ animal }) => animalKey(animal)))
+  selectedKeys.value = selectedKeys.value.filter(key => remaining.has(key))
+  if (!remaining.size)
+    selecting.value = false
+})
+
+function toggleBatch() {
+  if (!disabled.value && (selecting.value || animals.value.length)) {
+    selecting.value = !selecting.value
+    selectedKeys.value = []
+  }
+}
+
+function toggleAnimal(animal: any) {
+  if (disabled.value || !selecting.value)
+    return
+  const key = animalKey(animal)
+  selectedKeys.value = selectedKeys.value.includes(key)
+    ? selectedKeys.value.filter(item => item !== key)
+    : [...selectedKeys.value, key]
+}
+
+function submitBatch(action: 'feed' | 'produce' | 'harvest', args: Record<string, unknown> = {}) {
+  const targets = batch[action].value.map(target)
+  if (!disabled.value && selecting.value && targets.length)
+    return requestDirect(action, { ...args, animals: targets })
+}
+
+const quickActionProps = computed(() => ({
+  buckets: buckets.value, normalCanUsed: normalCanUsed.value,
+  cleanHint: cleanHint.value, feedHint: feedHint.value, produceHint: produceHint.value, harvestHint: harvestHint.value,
+}))
+const quickActionHandlers = {
+  clean: () => requestDirect('clean'),
+  feed: (bucketType: 1 | 2, produceAfterFeed: boolean) => requestDirect('feed', { all: true, bucketType, produceAfterFeed }),
+  produce: () => requestDirect('produce', { all: true }),
+  harvest: () => requestDirect('harvest', { all: true }),
 }
 </script>
 
@@ -107,30 +160,30 @@ function target(animal: any) {
     <RanchGate @retry="refresh">
       <div class="personal-panel__card farm-card rounded-2xl !p-0">
         <div class="ranch-head panel-sticky">
-          <h3 class="flex items-center gap-2 text-lg font-bold">
-            <span class="i-carbon-pet-image-o text-green-600" /> 动物详情
-            <small class="ranch-head__count">{{ animals.length }} / {{ capacity }}</small>
-          </h3>
-          <div class="ranch-actions">
-            <NButton :disabled="disabled || !hazards" :title="cleanHint" @click="requestDirect('clean')">
-              <span class="i-carbon-clean" />一键清理
-            </NButton>
-            <RanchFeedMenu :buckets="buckets" :limited-can-used="normalCanUsed" :disabled="!!feedHint" @feed="(bucketType, produceAfterFeed) => requestDirect('feed', { all: true, bucketType, produceAfterFeed })">
-              <NButton aria-haspopup="menu" :disabled="!!feedHint" :title="feedHint">
-                <span class="i-carbon-time" aria-hidden="true" />一键喂养
-              </NButton>
-            </RanchFeedMenu>
-            <NButton :disabled="disabled || !canProduce" :title="produceHint" @click="requestDirect('produce', { all: true })">
-              <span class="i-carbon-circle-dash" />一键生产
-            </NButton>
-            <NButton type="primary" :disabled="disabled || !canHarvest" :title="harvestHint" @click="requestDirect('harvest', { all: true })">
-              <span class="i-carbon-flash" />一键收获
-            </NButton>
+          <div class="ranch-heading">
+            <h3 class="flex items-center gap-2 whitespace-nowrap text-lg font-bold">
+              <span class="i-carbon-pet-image-o text-green-600" /> 动物详情
+              <small class="ranch-head__count">{{ animals.length }} / {{ capacity }}</small>
+            </h3>
+            <div v-if="!selecting" class="ranch-mobile-actions">
+              <NPopover trigger="click" placement="bottom-end" :show-arrow="false">
+                <template #trigger>
+                  <NButton size="small" circle quaternary title="牧场操作" aria-label="牧场操作">
+                    <template #icon><span class="i-carbon-overflow-menu-horizontal" /></template>
+                  </NButton>
+                </template>
+                <RanchAnimalActions class="ranch-popover-actions" v-bind="quickActionProps" v-on="quickActionHandlers" />
+              </NPopover>
+            </div>
             <NButton circle quaternary title="刷新牧场" aria-label="刷新牧场" :loading="loading" :disabled="disabled" @click="refresh">
-              <template #icon>
-                <span class="i-carbon-renew" />
-              </template>
+              <template #icon><span class="i-carbon-renew" /></template>
             </NButton>
+          </div>
+          <div class="ranch-actions">
+            <NButton class="ranch-batch-toggle" :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="disabled || !animals.length" @click="toggleBatch">
+              <span class="i-carbon-checkbox-checked" aria-hidden="true" />{{ selecting ? '退出选择' : '批量操作' }}
+            </NButton>
+            <RanchAnimalActions v-if="!selecting" class="ranch-desktop-actions" v-bind="quickActionProps" v-on="quickActionHandlers" />
           </div>
         </div>
 
@@ -148,6 +201,21 @@ function target(animal: any) {
           <p v-if="busyHint || (animals.length && feedHint)" class="w-full text-xs text-gray-500 dark:text-gray-400" role="status">
             {{ busyHint || feedHint }}
           </p>
+        </div>
+
+        <div v-if="selecting" class="ranch-selection">
+          <div class="ranch-selection__controls">
+            <span>已选 <b>{{ chosen.length }}</b> 只</span>
+            <NButton size="small" text :disabled="disabled || chosen.length === animals.length" @click="selectedKeys = animals.map(row => animalKey(row.animal))">全选</NButton>
+            <NButton size="small" text :disabled="disabled || !chosen.length" @click="selectedKeys = []">清空</NButton>
+          </div>
+          <div class="ranch-selection__controls">
+            <RanchFeedMenu :buckets="buckets" :limited-can-used="batchNormalUsed" :disabled="disabled || !batch.feed.value.length" @feed="(bucketType, produceAfterFeed) => submitBatch('feed', { bucketType, produceAfterFeed })">
+              <NButton size="small" aria-haspopup="menu" :disabled="disabled || !batch.feed.value.length">喂养选中</NButton>
+            </RanchFeedMenu>
+            <NButton size="small" :disabled="disabled || !batch.produce.value.length" @click="submitBatch('produce')">生产选中</NButton>
+            <NButton size="small" type="primary" :disabled="disabled || !batch.harvest.value.length" @click="submitBatch('harvest')">收获选中</NButton>
+          </div>
         </div>
 
         <div class="p-4 sm:p-5">
@@ -171,8 +239,11 @@ function target(animal: any) {
                   :animal="animal"
                   :remaining="animalRemaining(animal)"
                   :buckets="buckets"
-                  actionable
+                  :actionable="!selecting"
+                  :selecting="selecting"
+                  :selected="selectedKeys.includes(animalKey(animal))"
                   :disabled="disabled"
+                  @select="toggleAnimal(animal)"
                   @produce="requestDirect('produce', target(animal))"
                   @harvest="requestDirect('harvest', target(animal))"
                   @feed="(bucketType, produceAfterFeed) => requestDirect('feed', { ...target(animal), bucketType, produceAfterFeed })"
@@ -211,6 +282,39 @@ function target(animal: any) {
   padding: 16px 20px;
   border-bottom: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
+}
+
+.ranch-heading,
+.ranch-selection__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ranch-selection__controls {
+  flex-wrap: wrap;
+}
+
+.ranch-mobile-actions {
+  display: none;
+}
+
+.ranch-popover-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ranch-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-muted);
+  background: var(--ui-surface-soft);
+  font-size: 13px;
 }
 
 .ranch-head__count {
@@ -419,25 +523,42 @@ function target(animal: any) {
     padding-inline: 16px;
   }
 
-  .ranch-actions {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-  }
-
-  .ranch-actions :deep(.n-button--circle) {
-    grid-row: 1 / span 2;
-    grid-column: 3;
-    align-self: center;
-  }
-
-  .ranch-actions :deep(.n-button:not(.n-button--circle)) {
-    padding-inline: 8px;
-  }
 
   .ranch-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
+  }
+}
+
+@media (max-width: 479px) {
+  .ranch-head {
+    gap: 6px;
+  }
+
+  .ranch-heading {
+    gap: 4px;
+  }
+
+  .ranch-heading h3 {
+    font-size: 16px;
+  }
+
+  .ranch-mobile-actions {
+    display: flex;
+  }
+
+  .ranch-head .ranch-desktop-actions {
+    display: none;
+  }
+
+  .ranch-batch-toggle {
+    min-height: 28px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+
+  .ranch-selection {
+    padding-inline: 16px;
   }
 }
 

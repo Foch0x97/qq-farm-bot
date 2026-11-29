@@ -2097,7 +2097,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
 
   /**
    * 点击好友时读取这位好友的现场天气：只发一次单人扫描请求，后端命中 10 分钟缓存时不会进农场。
-   * 后端给好友任务让路时回包里没有这位好友，此时保持原状态并提示稍后再点。
+   * 后端给好友农场巡查让路时回包里没有这位好友，此时保持原状态并提示稍后再点。
    */
   async function inspectWeatherFriend(accountId: string, friendGid: string) {
     const requestedAccountId = String(accountId || '').trim()
@@ -2123,7 +2123,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       const updates = records(result.friends).map(normalizeWeatherFriend)
       mergeWeatherFriends(updates)
       if (updates.length === 0) {
-        notice.value = '好友任务正在执行，请稍后再点这位好友'
+        notice.value = '好友农场巡查正在执行，请稍后再点这位好友'
         return false
       }
       return true

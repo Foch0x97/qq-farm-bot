@@ -54,6 +54,7 @@ export const useStatusStore = defineStore('status', () => {
   const realtimeReconnecting = ref(false)
   const realtimeReconnectCount = ref(0)
   const serverWebBuildId = ref('')
+  const mapleShareReceipt = ref<{ accountId: string } | null>(null)
   const realtimeLogsEnabled = ref(true)
   const currentRealtimeAccountId = ref('')
   const tokenRef = useStorage('admin_token', '')
@@ -106,6 +107,10 @@ export const useStatusStore = defineStore('status', () => {
   }
 
   function handleRealtimeLog(payload: any) {
+    const accountId = String(payload?.accountId || '')
+    if (accountId && accountId === currentRealtimeAccountId.value && payload?.meta?.event === '以薯换福分享回执')
+      mapleShareReceipt.value = { accountId }
+
     if (!realtimeLogsEnabled.value)
       return
     pushRealtimeLog(payload)
@@ -373,6 +378,7 @@ export const useStatusStore = defineStore('status', () => {
     serverWebBuildId,
     currentAccountConnected,
     realtimeLogsEnabled,
+    mapleShareReceipt,
     fetchStatus,
     fetchDiamond,
     fetchLogs,

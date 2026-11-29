@@ -33,7 +33,17 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_illustrated: true,
     ranch_share: true,
     ranch_daily_benefit: true,
-    ranch_check_minutes: 5,
+    ranch_check_minutes: 5, // 兼容旧配置
+    ranch_check_min_seconds: 300,
+    ranch_check_max_seconds: 300,
+    ranch_friend_check_min_seconds: 300,
+    ranch_friend_check_max_seconds: 300,
+    ranch_quiet_enabled: false,
+    ranch_quiet_start: '01:00',
+    ranch_quiet_end: '07:30',
+    ranch_quiet_continue_own: true,
+    ranch_stocking_delay_seconds: 0,
+    ranch_steal_delay_seconds: 0,
     ranch_strategy: 'level' as 'level' | 'preferred' | 'bag_priority',
     ranch_bag_fallback: 'level' as 'level' | 'preferred',
     ranch_coop_animal: 0,
@@ -43,7 +53,36 @@ export const RANCH_AUTOMATION_DEFAULTS = {
 };
 
 export type RanchAutomationConfig = typeof RANCH_AUTOMATION_DEFAULTS;
-export const RANCH_SWITCH_KEYS = Object.keys(RANCH_AUTOMATION_DEFAULTS).filter(key => typeof RANCH_AUTOMATION_DEFAULTS[key as keyof RanchAutomationConfig] === 'boolean');
+export const RANCH_SWITCH_KEYS = Object.keys(RANCH_AUTOMATION_DEFAULTS).filter(key =>
+    !key.startsWith('ranch_quiet_') && typeof RANCH_AUTOMATION_DEFAULTS[key as keyof RanchAutomationConfig] === 'boolean');
+
+const PATROL_INTERVAL_FIELDS = [
+    ['ranch_check_min_seconds', 'ranch_check_max_seconds'],
+    ['ranch_friend_check_min_seconds', 'ranch_friend_check_max_seconds'],
+] as const;
+
+export function ranchPatrolBounds(auto: Partial<RanchAutomationConfig>, friends = false): [number, number] {
+    const [min, max] = PATROL_INTERVAL_FIELDS[friends ? 1 : 0];
+    const legacy = (auto.ranch_check_minutes ?? 5) * 60;
+    return [auto[min] ?? legacy, auto[max] ?? legacy];
+}
+
+export function ranchQuietMinutesRemaining(auto: RanchAutomationConfig, clockMinutes: number): number {
+    const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const start = minutes(auto.ranch_quiet_start);
+    const end = minutes(auto.ranch_quiet_end);
+    if (start === end) return Infinity;
+    const quiet = start < end ? clockMinutes >= start && clockMinutes < end : clockMinutes >= start || clockMinutes < end;
+    return quiet ? (end - clockMinutes + 1440) % 1440 : 0;
+}
+
+export function assertRanchPatrolIntervals(auto: Partial<RanchAutomationConfig>): void {
+    for (const friends of [false, true]) {
+        const [min, max] = ranchPatrolBounds(auto, friends);
+        if (min > max)
+            throw Object.assign(new Error(`${friends ? '好友牧场' : '牧场'}巡查最小秒数不能大于最大秒数`), { code: 'INVALID_CONFIG' });
+    }
+}
 export const RANCH_ANIMAL_OPTIONS = [...animalMap.values()].filter(animal => animal.enable_flag).map(animal => ({ value: animal.id, label: animal.name, kind: animal.husbandry_type }));
 
 export function normalizeRanchSetting(key: string, value: unknown): boolean | number | string | number[] {
@@ -72,6 +111,21 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
         }
         return [...new Set<number>(value)];
     }
+    if (PATROL_INTERVAL_FIELDS.some(pair => pair.some(field => field === key))
+        || key === 'ranch_stocking_delay_seconds' || key === 'ranch_steal_delay_seconds') {
+        const number = value === null || value === '' ? NaN : Number(value);
+        const patrol = key.endsWith('_max_seconds') || key.endsWith('_min_seconds');
+        const min = patrol ? 20 : 0;
+        const max = patrol ? 3600 : key === 'ranch_stocking_delay_seconds' ? 60 : 300;
+        if (!Number.isInteger(number) || number < min || number > max)
+            throw Object.assign(new Error(`${patrol ? '牧场巡查间隔' : '牧场操作延迟'}必须是 ${min}–${max} 的整数秒`), { code: 'INVALID_CONFIG' });
+        return number;
+    }
+    if (key === 'ranch_quiet_start' || key === 'ranch_quiet_end') {
+        if (typeof value !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
+            throw Object.assign(new Error('牧场静默时间必须为 HH:mm'), { code: 'INVALID_CONFIG' });
+        return value;
+    }
     if (key === 'ranch_check_minutes') {
         const number = Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 60) {
@@ -96,9 +150,13 @@ export const RANCH_MARKET_SWITCH_BY_CURRENCY = {
 } as const;
 export const RANCH_MARKET_SWITCH_KEYS = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY);
 
-/** 旧配置的总开关只填充缺失的新字段，已明确设置的独立开关优先。 */
-export function migrateRanchMarketAutomation(input: Record<string, any>): Record<string, any> {
+export function migrateRanchAutomation(input: Record<string, any>): Record<string, any> {
     const result = { ...input };
+    if (result.ranch_check_minutes !== undefined) {
+        const seconds = Number(normalizeRanchSetting('ranch_check_minutes', result.ranch_check_minutes)) * 60;
+        for (const field of PATROL_INTERVAL_FIELDS.flat())
+            result[field] ??= seconds;
+    }
     if (typeof result.ranch_market_organic === 'boolean') {
         for (const key of RANCH_MARKET_SWITCH_KEYS) {
             if (result[key] === undefined) result[key] = result.ranch_market_organic;

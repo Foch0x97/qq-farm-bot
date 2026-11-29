@@ -33,6 +33,16 @@ export interface AutomationConfig {
   ranch_share?: boolean
   ranch_daily_benefit?: boolean
   ranch_check_minutes?: number
+  ranch_check_min_seconds?: number
+  ranch_check_max_seconds?: number
+  ranch_friend_check_min_seconds?: number
+  ranch_friend_check_max_seconds?: number
+  ranch_quiet_enabled?: boolean
+  ranch_quiet_start?: string
+  ranch_quiet_end?: string
+  ranch_quiet_continue_own?: boolean
+  ranch_stocking_delay_seconds?: number
+  ranch_steal_delay_seconds?: number
   ranch_strategy?: string
   ranch_bag_fallback?: string
   ranch_coop_animal?: number

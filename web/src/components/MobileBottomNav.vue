@@ -5,8 +5,8 @@ import { getSpaceMenu } from '@/router/menu'
 
 const route = useRoute()
 
-// 与侧栏使用同一份名称和图标，只在底栏放最常用的五项。
-const MOBILE_ITEMS: Array<[string, string?]> = [['dashboard'], ['personal'], ['activity-center'], ['game-mall', '商城'], ['Settings']]
+// 与侧栏使用同一份名称和图标，只在底栏放最常用的页面。
+const MOBILE_ITEMS: Array<[string, string?]> = [['dashboard'], ['personal'], ['activity-center'], ['game-mall', '商城'], ['Configuration', '配置'], ['Settings', '通用']]
 const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
   const inRanch = route.meta.gameSpace === 'ranch'
   const item = getSpaceMenu(inRanch).find(item => item.name === `${inRanch ? 'ranch-' : ''}${name}`)
@@ -37,7 +37,7 @@ const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
   bottom: max(12px, env(safe-area-inset-bottom));
   left: max(14px, env(safe-area-inset-left));
   display: none;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   min-height: 66px;
   padding: 7px 8px;
   border: 1px solid rgba(58, 86, 68, 0.12);

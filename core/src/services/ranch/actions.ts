@@ -24,8 +24,22 @@ const LABELS: Record<string, string> = {
     release: '放生动物',
 };
 
-function selectedAnimals(raw: any, input: any, eligible: (animal: any) => boolean): any[] {
+function selectedAnimals(raw: any, input: any, eligible: (animal: any) => boolean, allowSelection = false): any[] {
     const all = raw.cells.facilities.flatMap((facility: any) => facility.ranch?.animals || []);
+    if (input.animals !== undefined) {
+        if (!allowSelection || input.all === true || !Array.isArray(input.animals) || !input.animals.length || input.animals.length > 100)
+            throw error('INVALID_ARGUMENT', '请选择有效的牧场动物');
+        const byId = new Map<string, any>(all.map((animal: any) => [
+            `${quantity(animal.ranch_inst_id)}:${animal.animal_inst_id}`, animal,
+        ]));
+        const ids = new Set<string>(input.animals.map((entry: any) =>
+            `${positiveId(entry?.ranchId, '牧场设施')}:${positiveCount(entry?.animalId)}`));
+        return [...ids].map(id => {
+            const animal = byId.get(id);
+            if (!animal || !eligible(animal)) throw error('RANCH_STATE_CHANGED', '所选动物状态已变化，请刷新后重新操作');
+            return animal;
+        });
+    }
     if (input.all === true) return all.filter(eligible);
     const ranchId = positiveId(input.ranchId, '牧场设施');
     const animalId = positiveCount(input.animalId);
@@ -168,7 +182,7 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
     } else if (action === 'feed') {
         const bucketType = Number(input.bucketType);
         if (![1, 2].includes(bucketType)) throw error('INVALID_ARGUMENT', '请选择有机或普通罐头');
-        const feedable = selectedAnimals(raw, input, () => true).filter(animal => animal.can_feed);
+        const feedable = selectedAnimals(raw, input, () => true, true).filter(animal => animal.can_feed);
         const unused = feedable.filter(animal => bucketType === 1 || !animal.limited_can_used);
         const strategy = feedStage ?? (bucketType === 2 && input.normalStage === 'longest' ? 'longest' : 'any');
         const nowSeconds = getServerTimeSec();
@@ -207,7 +221,7 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         plan.message = `确定放生「${name}」吗？放生后动物将离开栏舍，已产出的产物会保留。`;
         plan.resultKeys = [`${quantity(animal.ranch_inst_id)}:1:${animal.animal_inst_id}`];
     } else if (action === 'produce' || action === 'harvest') {
-        const animals = produceTargets ?? selectedAnimals(raw, input, animal => action === 'produce' ? animal.can_deliver : animal.can_harvest);
+        const animals = produceTargets ?? selectedAnimals(raw, input, animal => action === 'produce' ? animal.can_deliver : animal.can_harvest, true);
         const shelves = action === 'harvest' && input.all === true ? raw.cells.facilities.flatMap((f: any) => (f.ranch?.shelves || []).filter((s: any) => s.can_collect).map((s: any) => ({ ranch_inst_id: quantity(f.instance_id), slot_index: s.slot_index }))) : [];
         plan.payload = action === 'produce' ? { targets: input.all === true ? [] : animalRefs(animals) }
             : input.all === true ? { op: 1 } : { op: 4, animals: animalRefs(animals) };

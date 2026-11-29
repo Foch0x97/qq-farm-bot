@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
+import GameSpaceSwitch from '@/components/GameSpaceSwitch.vue'
 import RemarkModal from '@/components/RemarkModal.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
@@ -365,11 +366,11 @@ async function copyToken() {
           <div class="sidebar-brand__identity min-w-0 flex items-center gap-2.5">
             <BrandMark class="brand-mark" :size="28" />
             <span v-show="!isSidebarCollapsed" class="min-w-0 truncate text-sm font-display font-semibold">
-              QQ{{ route.meta.gameSpace === 'ranch' ? '牧场' : '农场' }}智能助手
+              qq农场助手
             </span>
           </div>
         </template>
-        QQ{{ route.meta.gameSpace === 'ranch' ? '牧场' : '农场' }}智能助手
+        qq农场助手
       </NTooltip>
       <!-- Mobile Close Button -->
       <NButton
@@ -595,11 +596,11 @@ async function copyToken() {
               <span>添加账号</span>
             </NButton>
             <router-link
-              :to="{ path: '/settings', query: { tab: 'account' } }"
+              :to="{ name: route.meta.gameSpace === 'ranch' ? 'ranch-Settings' : 'Settings', query: { tab: 'account' } }"
               class="account-dropdown-action"
               @click="showAccountDropdown = false"
             >
-              <div class="i-carbon-add-alt" />
+              <div class="i-carbon-user-admin" aria-hidden="true" />
               <span>管理账号</span>
             </router-link>
           </div>
@@ -618,8 +619,12 @@ async function copyToken() {
       </button>
     </div>
 
+    <div class="sidebar-space-switch shrink-0 border-b border-gray-200/40 pb-2 pt-3 dark:border-gray-700/40" :class="isSidebarCollapsed ? 'px-3' : 'px-4'">
+      <GameSpaceSwitch :collapsed="isSidebarCollapsed" />
+    </div>
+
     <!-- Navigation -->
-    <nav class="sidebar-nav flex-1 overflow-y-auto px-3 py-4 space-y-1">
+    <nav class="sidebar-nav flex-1 overflow-y-auto px-3 pb-4 pt-2 space-y-1">
       <NTooltip
         v-for="item in navItems"
         :key="item.path"

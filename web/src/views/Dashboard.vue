@@ -1,13 +1,17 @@
 <script setup lang="ts">
+import type { CareerHarvestSteal as Career } from '@/components/CareerHarvestSteal.vue'
 import { useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
-import RunLogPanel from '@/components/RunLogPanel.vue'
+import api from '@/api'
 import LevelForecast from '@/components/LevelForecast.vue'
-import EmptyState from '@/components/ui/EmptyState.vue'
+import OverviewActivityCards from '@/components/OverviewActivityCards.vue'
+import OverviewCareerPanel from '@/components/OverviewCareerPanel.vue'
+import RunLogPanel from '@/components/RunLogPanel.vue'
 import { getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { useStatusStore } from '@/stores/status'
+import { formatFarmBucket } from '@/utils/farm-inventory'
 
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
@@ -19,7 +23,8 @@ const {
 } = storeToRefs(statusStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 const isOnline = computed(() => !!currentAccount.value?.running && status.value?.connection?.connected === true)
-const { dashboardItems } = storeToRefs(bagStore)
+const { dashboardItems: bagItems, loadedAccountId: bagAccountId } = storeToRefs(bagStore)
+const dashboardItems = computed(() => bagAccountId.value === currentAccountId.value ? bagItems.value : [])
 const lastBagFetchAt = ref(0)
 
 const displayName = computed(() => {
@@ -75,14 +80,29 @@ const fertilizerOrganic = computed(() => dashboardItems.value.find((i: any) => N
 const collectionNormal = computed(() => dashboardItems.value.find((i: any) => Number(i.id) === 3001))
 const collectionRare = computed(() => dashboardItems.value.find((i: any) => Number(i.id) === 3002))
 
-function formatBucketTime(item: any) {
-  if (!item)
-    return '0.0h'
-  if (item.hoursText)
-    return item.hoursText.replace('小时', 'h')
-  const count = Number(item.count || 0)
-  return `${(count / 3600).toFixed(1)}h`
-}
+const career = ref<Career | null>(null)
+const careerOwner = ref('')
+const liveStatus = computed(() => String(status.value?.accountId || '') === String(currentAccountId.value || '') ? status.value : null)
+watch([currentAccountId, isOnline, () => liveStatus.value?.operations?.harvest, () => liveStatus.value?.operations?.steal],
+  async ([accountId, online], _, onCleanup) => {
+    if (careerOwner.value !== accountId)
+      career.value = null
+    if (!accountId || !online || !liveStatus.value)
+      return
+    const request = new AbortController()
+    onCleanup(() => request.abort())
+    try {
+      const config = { headers: { 'x-account-id': accountId }, signal: request.signal, skipErrorToast: true }
+      const { data } = await api.get('/api/lands', config)
+      if (!request.signal.aborted && currentAccountId.value === accountId && data.ok) {
+        careerOwner.value = accountId
+        career.value = data.data.career ?? null
+      }
+    }
+    catch {
+      // 读取失败时继续显示同一账号上次取得的数据。
+    }
+  }, { immediate: true })
 
 // Next Check Countdown
 const nextFarmCheck = ref('--:--:--')
@@ -131,7 +151,7 @@ watch(() => status.value?.nextChecks, (nextChecks) => {
     // Actually, we should sync from server periodically.
     // Here we just take server value when it comes.
     localNextFarmRemainSec = nextChecks.farmRemainSec || 0
-    // 统一好友任务倒计时；兼容旧 Worker 返回的帮助/偷菜字段。
+    // 统一好友农场巡查倒计时；兼容旧 Worker 返回的帮助/偷菜字段。
     localNextFriendRemainSec = nextChecks.friendRemainSec
       ?? nextChecks.helpRemainSec
       ?? nextChecks.stealRemainSec
@@ -187,13 +207,13 @@ const filteredOperations = computed(() => {
   return result
 })
 
-function getOpName(key: string | number) {
-  return OP_META[String(key)]?.label || String(key)
-}
-
-function getOpIcon(key: string | number) {
-  return OP_META[String(key)]?.icon
-}
+const todayOperations = computed(() => Object.entries(filteredOperations.value).map(([key, count]) => ({
+  key, count, label: OP_META[key]?.label || key, icon: OP_META[key]?.icon,
+})))
+const patrols = computed(() => [
+  { label: '巡查', icon: 'i-carbon-sprout text-green-500', value: nextFarmCheck.value },
+  { label: '好友巡查', icon: 'i-carbon-collaborate text-blue-500', value: nextFriendCheck.value },
+])
 
 const platformLabel = computed(() => getPlatformLabel(accountStore.currentAccount?.platform))
 const accountAvatar = computed(() => {
@@ -391,11 +411,11 @@ useIntervalFn(updateCountdowns, 1000)
         <div class="ov-tiles">
           <div class="ov-tile">
             <span class="ov-tile__label"><span class="i-fas-flask text-emerald-500" />普通化肥</span>
-            <strong class="ov-tile__value">{{ formatBucketTime(fertilizerNormal) }}</strong>
+            <strong class="ov-tile__value">{{ formatFarmBucket(fertilizerNormal) }}</strong>
           </div>
           <div class="ov-tile">
             <span class="ov-tile__label"><span class="i-fas-vial text-emerald-500" />有机化肥</span>
-            <strong class="ov-tile__value">{{ formatBucketTime(fertilizerOrganic) }}</strong>
+            <strong class="ov-tile__value">{{ formatFarmBucket(fertilizerOrganic) }}</strong>
           </div>
           <div class="ov-tile">
             <span class="ov-tile__label"><span class="i-fas-bookmark text-violet-400" />普通收藏点</span>
@@ -409,6 +429,8 @@ useIntervalFn(updateCountdowns, 1000)
       </section>
     </div>
 
+    <OverviewCareerPanel v-if="career && careerOwner === currentAccountId" :career="career" title="农场生涯" />
+
     <!-- Main Content Flex -->
     <div class="flex flex-1 flex-col items-stretch gap-6 md:flex-row">
       <!-- Logs (Left Column) -->
@@ -421,63 +443,7 @@ useIntervalFn(updateCountdowns, 1000)
 
       <!-- Right Column Stack -->
       <div class="min-w-0 flex flex-col gap-6 md:w-1/4 md:self-start">
-        <!-- Next Checks -->
-        <div class="flex flex-col farm-card rounded-2xl bg-white p-6 shadow-md dark:bg-gray-800">
-          <h3 class="mb-4 flex items-center gap-2 text-lg font-display font-medium">
-            <span class="i-carbon-time" /> <span>下次巡查倒计时</span>
-          </h3>
-          <div class="flex flex-col justify-center gap-4">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
-                <span class="i-carbon-sprout text-lg text-green-500" />
-                <span>农场</span>
-              </div>
-              <div class="text-lg tabular-nums font-bold">
-                {{ nextFarmCheck }}
-              </div>
-            </div>
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
-                <span class="i-carbon-collaborate text-lg text-blue-500" />
-                <span>好友任务</span>
-              </div>
-              <div class="text-lg tabular-nums font-bold">
-                {{ nextFriendCheck }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Operations Grid -->
-        <div class="farm-card rounded-2xl bg-white p-5 shadow-md dark:bg-gray-800">
-          <h3 class="mb-3 flex items-center gap-2 text-lg font-display font-medium">
-            <span class="i-carbon-chart-column" /> <span>今日统计</span>
-          </h3>
-          <EmptyState
-            v-if="!status?.connection?.connected"
-            bare
-            title="账号未登录"
-            description="启动账号后显示今日收获与互动统计"
-            icon="i-carbon-connection-signal-off"
-          />
-          <div v-else class="grid grid-cols-2 gap-2 2xl:gap-3">
-            <div
-              v-for="(val, key) in filteredOperations"
-              :key="key"
-              class="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30"
-            >
-              <div class="flex items-center gap-2">
-                <span class="select-none text-base 2xl:text-lg" :class="getOpIcon(key)" />
-                <div class="text-xs text-gray-500 2xl:text-sm">
-                  {{ getOpName(key) }}
-                </div>
-              </div>
-              <div class="text-sm font-bold 2xl:text-base">
-                {{ val }}
-              </div>
-            </div>
-          </div>
-        </div>
+        <OverviewActivityCards :online="isOnline" :patrols="patrols" :operations="todayOperations" />
       </div>
     </div>
   </div>
